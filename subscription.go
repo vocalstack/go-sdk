@@ -65,6 +65,8 @@ type Subscription struct {
 	catching  bool
 	closed    bool
 	saidClose bool
+	gone      bool
+	goneWhy   string
 	readyCh   chan struct{}
 	ready     bool
 	readErr   error
@@ -192,8 +194,12 @@ func (s *Subscription) read() {
 				reason = ce.Reason
 			}
 			s.mu.Lock()
-			s.sayClosed(reason)
-			s.closed = true
+			s.gone = true
+			s.goneWhy = reason
+			if s.buffering == nil || !s.ready {
+				s.sayClosed(reason)
+				s.closed = true
+			}
 			s.mu.Unlock()
 			s.changed()
 			return
@@ -397,6 +403,10 @@ func (s *Subscription) resnapshot(ctx context.Context, reason string) error {
 	s.buffering = nil
 	for _, b := range held {
 		s.onFrame(b.frame, b.seq)
+	}
+	if s.gone && s.buffering == nil {
+		s.sayClosed(s.goneWhy)
+		s.closed = true
 	}
 	s.mu.Unlock()
 	s.changed()

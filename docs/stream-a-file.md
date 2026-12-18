@@ -1,3 +1,5 @@
+<!-- Generated from https://api.vocalstack.com/docs/guides/stream-a-file.md; edits here are overwritten. -->
+
 # Stream a file at full speed
 
 > Send a file's bytes through a realtime session and read the transcript as fast as the server makes it. Nothing is stored.
@@ -21,15 +23,15 @@ A realtime session can take a whole file instead of a live microphone: you send 
 
 ## 1. Create a file session
 
-`POST /v1/realtime/sessions` with `input: { kind: "file" }` and the usual options (`spokenLanguage`, `translate`, `speakerLabels`). In Go these are a `models.SessionOptions` (`Input: &models.InputOptions{Kind: vocalstack.Ptr(models.InputKindFile)}`). A file session sends no drafts unless you ask (`events: { drafts: true }`): a draft previews a live tail, and a file has none. The file's decoded length must fit `limits.maxDurationS` (`GET /v1/realtime/capabilities`, `vs.Realtime.Capabilities`); a longer one is refused with `invalid_audio`.
+`POST /v1/realtime/sessions` with `input: { kind: "file" }` and the usual options (`spokenLanguage`, `translate`, `speakerLabels`). A file session sends no drafts unless you ask (`events: { drafts: true }`): a draft previews a live tail, and a file has none. The file's decoded length must fit `limits.maxDurationS` (`GET /v1/realtime/capabilities`); a longer one is refused with `invalid_audio`.
 
 ## 2. Send the bytes
 
-Open the socket, wait for `session.ready`, then send the file as binary frames in chunks (the SDK sends 256 KB at a time and holds back while a reconnect is under way), followed by `{"type":"eof"}`. Transcription starts at `eof`: no transcript frame arrives before it. `vs.Realtime.TranscribeFile(ctx, src, options, vocalstack.TranscribeOptions{...})` does all of this in one call and returns a `*vocalstack.RealtimeTranscript` (`Segments`, `Text()`, `DoneReason`, `Stats`). To drive it yourself, `vs.Realtime.Connect` with a file input, then `session.SendFile(ctx, src)` beside a `session.Recv(ctx)` loop.
+Open the socket, wait for `session.ready`, then send the file as binary frames in chunks (the SDKs send 256 KB at a time and hold back while the socket's buffer is full), followed by `{"type":"eof"}`. Transcription starts at `eof`: no transcript frame arrives before it. `vs.realtime.transcribeFile` (TypeScript and Swift), `vs.realtime.transcribe_file` (Python and Ruby), `$vs->realtime->transcribeFile` (PHP), `vs.realtime().transcribeFile` (Java), `vs.Realtime.TranscribeFileAsync` (C#) and `vs.Realtime.TranscribeFile` (Go) do all of this in one call.
 
 ## 3. Follow the progress
 
-`transcript.progress` arrives on a timer (it is also the keep-alive) with `processedS`, the media seconds transcribed so far, and `totalS` once the file's length is known (`*models.TranscriptProgress`, to `TranscribeOptions.OnProgress`). Commits arrive as they are made, in order, with gapless `seq`; append them (`OnCommit` gets each `models.CommittedSegment`).
+`transcript.progress` arrives on a timer (it is also the keep-alive) with `processedS`, the media seconds transcribed so far, and `totalS` once the file's length is known. Commits arrive as they are made, in order, with gapless `seq`; append them.
 
 ```text
 +0.0s {"type":"session.ready"}
@@ -44,7 +46,7 @@ Open the socket, wait for `session.ready`, then send the file as binary frames i
 
 ## 4. Finish
 
-After the last commit the server sends `session.done`: `reason` is `eof`, or `max_duration` when a file with no declared length ran past the limit and was cut, and `stats.realtimeFactor` says how much faster than real time it ran. The socket then closes, and `Recv` returns `io.EOF`; `session.DoneReason()` and `session.Stats()` keep what `session.done` said. A server that restarts goes on serving a file's socket until it has to go, and sends it no restart close. When the file is not done by then, the socket drops with no close frame and the same `streamUrl` is accepted once, within about 90 seconds: the server keeps nothing of an upload it did not finish, so send the file again from its first byte, and it is transcribed again from its start. The SDK does this when the source can be read again: an `*os.File` of a regular file, or a reader with `ReadAt` and `Size` such as `*bytes.Reader`. After that, create a new realtime session.
+After the last commit the server sends `session.done`: `reason` is `eof`, or `max_duration` when a file with no declared length ran past the limit and was cut, and `stats.realtimeFactor` says how much faster than real time it ran. The socket then closes. A server that restarts goes on serving a file's socket until it has to go, and sends it no restart close. When the file is not done by then, the socket drops with no close frame and the same `streamUrl` is accepted once, within about 90 seconds: the server keeps nothing of an upload it did not finish, so send the file again from its first byte, and it is transcribed again from its start (the SDKs do this when given a path, a Blob or bytes). After that, create a new realtime session.
 
 ## Complete code
 
@@ -78,17 +80,18 @@ func main() {
 		log.Fatal(err)
 	}
 	defer f.Close()
-
+	// TranscribeFile creates the file session, sends the bytes and eof, and
+	// collects what comes back. Nothing is stored.
 	result, err := vs.Realtime.TranscribeFile(ctx, f, models.SessionOptions{
 		SpokenLanguage: vocalstack.String("en"),
 		SpeakerLabels:  vocalstack.Ptr(models.SpeakerLabelsOn),
 	}, vocalstack.TranscribeOptions{
 		OnProgress: func(p *models.TranscriptProgress) {
-			total := 0.0
+			total := "?"
 			if p.TotalS != nil {
-				total = *p.TotalS
+				total = fmt.Sprintf("%.0f", *p.TotalS)
 			}
-			fmt.Printf("%.0f s of %.0f s\n", p.ProcessedS, total)
+			fmt.Printf("%.0f s of %s s\n", p.ProcessedS, total)
 		},
 		OnCommit: func(s models.CommittedSegment) {
 			fmt.Printf("#%d [%d] %s\n", s.Seq, s.Speaker, s.Text)
@@ -99,7 +102,9 @@ func main() {
 	}
 
 	fmt.Println(result.Text())
-	fmt.Printf("%s %+v\n", result.DoneReason, result.Stats)
+	if result.Stats != nil {
+		fmt.Printf("%s: %.1f× real time\n", result.DoneReason, result.Stats.RealtimeFactor)
+	}
 }
 ```
 

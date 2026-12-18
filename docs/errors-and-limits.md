@@ -1,3 +1,5 @@
+<!-- Generated from https://api.vocalstack.com/docs/guides/errors-and-limits.md; edits here are overwritten. -->
+
 # Errors, retries and limits
 
 > One error envelope everywhere; what to retry (429, 503 unavailable) and how to make a retry safe (Idempotency-Key); credit, plan limits and the 402s.
@@ -7,7 +9,7 @@
 | `GET /v1/billing` | Get the account's billing |
 | `POST /v1/broadcasts` | Create a broadcast |
 
-Every failed call answers with the same JSON envelope, and the Go SDK turns it into one error type, `*vocalstack.APIError`, with the same fields. Most errors are final; a few say "try again", and the SDK already does that for you where it is safe.
+Every failed call answers with the same JSON envelope, and the SDKs turn it into one error type (`VocalStackError` in TypeScript, Python and Swift; `VocalStackException` in PHP, Java and C#; `*vocalstack.APIError` in Go; `VocalStack::Error` in Ruby) with the same fields. Most errors are final; a few say "try again", and the SDKs already do that for you where it is safe.
 
 ```json
 {
@@ -31,7 +33,7 @@ Every failed call answers with the same JSON envelope, and the Go SDK turns it i
 
 ## 1. Read the error
 
-`code` is what to branch on; `message` is for people; `data.retryable` says whether sending the same request again can succeed; `data.details` carries what the code needs; `requestId` (also the `X-Request-Id` header) is what support asks for. In Go, take it with `errors.As(err, &apiErr)`: `apiErr.Code`, `apiErr.StatusCode`, `apiErr.Message`, `apiErr.Retryable`, `apiErr.Details` (the decoded JSON), `apiErr.RetryAfter()` (a `time.Duration` and whether the header was there), `apiErr.Header` and `apiErr.RequestID`. `vocalstack.ErrorCode(err)` and `vocalstack.IsRetryable(err)` read the code and the flag off any error, and `errors.Is(err, &vocalstack.APIError{Code: "insufficient_credit"})` matches by code. A call whose context ended returns `ctx.Err()` (`context.Canceled`, `context.DeadlineExceeded`), not an `APIError`.
+`code` is what to branch on; `message` is for people; `data.retryable` says whether sending the same request again can succeed; `data.details` carries what the code needs; `requestId` (also the `X-Request-Id` header) is what support asks for. In the SDKs: `err.code`, `err.status`, `err.message`, `err.retryable`, `err.details`, `err.retryAfter` (seconds, from `Retry-After`) and `err.headers`; in PHP, `$e->errorCode`, `$e->status`, `$e->getMessage()`, `$e->retryable`, `$e->details`, `$e->retryAfter()` and `$e->headers`. The other SDKs name the same fields their language's way: `e.code()` and `e.retryAfterSeconds()` in Java, `ex.Code` and `ex.RetryAfter` (a `TimeSpan`) in C#, `apiErr.Code` and `apiErr.RetryAfter()` in Go, `error.code` and `error.retryAfter` in Swift, `e.code`, `e.retryable?` and `e.retry_after` in Ruby.
 
 | Status and code | What to do |
 |---|---|
@@ -55,23 +57,23 @@ Every failed call answers with the same JSON envelope, and the Go SDK turns it i
 
 ## 2. Retry what can be retried
 
-The SDK retries a `429 rate_limited` and a `503 unavailable` after `Retry-After`, twice by default (`vocalstack.WithMaxRetries(n)` on the client), but a `503` only for a call that is safe to send twice: `GET`, `HEAD`, `DELETE`, or any call carrying an `Idempotency-Key`. A create without one is not retried, because the first attempt may have worked; nor is an upload from a reader that cannot seek. The wait between tries ends with the call's context. Every rate-limited response carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (all but the health check, the reference, the language list, the realtime capabilities and the plan list): slow down before the 429. `GET /v1/billing` shows the plan, its rates per hour of audio and the minimum a transcription is billed, the credit balance, whether a new file (`canStart`) or live transcription (`canStartLive`) would start now, and the limits (transcriptions at once, new transcriptions an hour, requests a minute, the largest file, the longest live transcription).
+The SDKs retry a `429 rate_limited` and a `503 unavailable` after `Retry-After`, twice by default (`maxRetries` on the client; `max_retries` in Python and Ruby, `MaxRetries` in C#, `WithMaxRetries` in Go), but a `503` only for a call that is safe to send twice: `GET`, `HEAD`, `DELETE`, or any call carrying an `Idempotency-Key`. A create without one is not retried, because the first attempt may have worked. Every rate-limited response carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (all but the health check, the reference, the language list, the realtime capabilities and the plan list): slow down before the 429. `GET /v1/billing` shows the plan, its rates per hour of audio and the minimum a transcription is billed, the credit balance, whether a new file (`canStart`) or live transcription (`canStartLive`) would start now, and the limits (transcriptions at once, new transcriptions an hour, requests a minute, the largest file, the longest live transcription).
 
 ## 3. Read long lists a page at a time
 
-The lists that grow with an account answer a page at a time: `GET /v1/transcriptions`, a transcription's corrections (100 a page by default, `limit` up to 200), its history (500 by default, up to 1,000) and the billing lists. A page with more after it carries `nextCursor`; send it back as `cursor` for the next page, and stop at the page that has none. A cursor marks the last item you were given, not a position, so an item added or changed while you page is never repeated and never pushes another off a page; a cursor the list did not give out is `400 invalid_options`. In Go, `List` reads every page for you, and `ListPage` (`Cursor`, `Limit`) reads one; corrections and history have `Corrections` / `CorrectionsPage` and `History` / `HistoryPage`, and the billing lists take `vocalstack.PageParams`.
+The lists that grow with an account answer a page at a time: `GET /v1/transcriptions`, a transcription's corrections (100 a page by default, `limit` up to 200), its history (500 by default, up to 1,000) and the billing lists. A page with more after it carries `nextCursor`; send it back as `cursor` for the next page, and stop at the page that has none. A cursor marks the last item you were given, not a position, so an item added or changed while you page is never repeated and never pushes another off a page; a cursor the list did not give out is `400 invalid_options`. In the SDKs, `list()` reads every page for you, and `listPage({ cursor })` (TypeScript), `list_page(cursor=)` (Python), `listPage(cursor: …)` (PHP and Swift), `listPage(…, cursor, …)` (Java), `ListPageAsync(cursor: …)` (C#), `ListPage` (Go) or `list_page(cursor:)` (Ruby) reads one.
 
 ## 4. Make creates safe to retry
 
-Send `Idempotency-Key: <a fresh UUID>` with a create (`POST /v1/broadcasts`, `POST /v1/transcriptions`, `POST /v1/transcriptions/live`, starting a live transcription…). Repeated within 24 hours with the same key and the same body, it returns the first answer (with `Idempotent-Replayed: true`) instead of creating a second thing; the same key with a different body is `422 idempotency_key_reused`, and a repeat while the first is still running is `409 conflict`. Keys are per account. In Go: `vocalstack.WithIdempotencyKey(key)` as the last argument of a create.
+Send `Idempotency-Key: <a fresh UUID>` with a create (`POST /v1/broadcasts`, `POST /v1/transcriptions`, `POST /v1/transcriptions/live`, starting a live transcription…). Repeated within 24 hours with the same key and the same body, it returns the first answer (with `Idempotent-Replayed: true`) instead of creating a second thing; the same key with a different body is `422 idempotency_key_reused`, and a repeat while the first is still running is `409 conflict`. Keys are per account. In the SDKs: `{ idempotencyKey }` as the call options (TypeScript), `idempotency_key=` (Python), `idempotencyKey:` (PHP, C# and Swift), `RequestOptions.idempotencyKey(…)` (Java), `vocalstack.WithIdempotencyKey(…)` (Go), `idempotency_key:` (Ruby).
 
 ## 5. Sockets
 
-A refused WebSocket upgrade carries the same envelope over HTTP: `401 invalid_token`, `410 session_expired` (a realtime session's `expiresAt` passed before its first connect, or its time to reconnect after a restart close or a lost server ran out: create a new one), `503 unavailable` (retry after `Retry-After`), `503 engine_unavailable` with `Retry-After` on a reconnect that comes while the server the stream was on has only just gone quiet (try again). A fleet with every machine busy can instead hang the connect or answer a bare 503 with no envelope: the SDK reports that as `capacity_exceeded`, and as `engine_unavailable` when the machine started warming up and then went quiet. On an open socket, an `error` frame carries `code`, `message` and `retryable`; `slow_consumer` means you read too slowly and were closed (commits are never dropped, drafts are); `engine_lost` (retryable) means the engine transcribing the stream stopped mid-stream and no other could carry it on: the socket closes with 1011 right after, what was committed before stays. A socket that closes with neither `session.done` nor an `error` frame is reported by the SDK as `engine_lost` too, except a restart close (1012: the server restarting for a deploy, or a proxy blip), which the SDK reconnects on with the same `streamUrl` (up to three tries in a row) and the session goes on, and a socket that drops with no close frame at all (the server it was on died), which the SDK opens again with the same `streamUrl` for up to about 90 seconds, as long as each try is answered "try again"; a refusal for good is `engine_lost` at once, and a try that gets no answer at all is made again up to three more times, within about 13 seconds, before the session ends with `engine_lost`. Otherwise there is no resume: create a new session. In Go a session's error comes from `Recv` as an `*vocalstack.APIError`; an events socket's close comes from `Recv` as a `*vocalstack.CloseError` (`Code`, `Reason`), and a subscription's as a `SubscriptionClosed` event with its `Reason`. A subscribe or events socket closed with 4004 fell behind (it read frames more slowly than they were sent): reconnect and read the current state again ([Listen](listen.md)). The other close codes of those sockets and of the account socket (`WS /v1/events`), each with what to do: 4001, too many sockets open for the API key, the account or a listener's network (the close reason says which), or on the account socket one more than a user may hold: do not reconnect at once; 4002, open too long (a socket with no key after 6 hours, the account socket after a day): reconnect, the account socket when the user next uses that screen; 4003, access changed (the share link, key or access it was opened with was revoked): do not reconnect with the same credentials; 1008, too many client messages, or on subscribe a language the link does not allow or the transcription's 11th: send fewer, or do not ask for it again; 1009, a client message too big (over 16 KB): do not send it again; 1012 with reason `restart`, the server is restarting: reconnect at once and carry on as after any reconnect, no lines are lost. A realtime socket closed with 1008 was a `streamUrl` connected twice at once: the second socket is closed, create a new realtime session for it.
+A refused WebSocket upgrade carries the same envelope over HTTP: `401 invalid_token`, `410 session_expired` (a realtime session's `expiresAt` passed before its first connect, or its time to reconnect after a restart close or a lost server ran out: create a new one), `503 unavailable` (retry after `Retry-After`), `503 engine_unavailable` with `Retry-After` on a reconnect that comes while the server the stream was on has only just gone quiet (try again). A fleet with every machine busy can instead hang the connect or answer a bare 503 with no envelope: the SDKs report that as `capacity_exceeded`, and as `engine_unavailable` when the machine started warming up and then went quiet. On an open socket, an `error` frame carries `code`, `message` and `retryable`; `slow_consumer` means you read too slowly and were closed (commits are never dropped, drafts are); `engine_lost` (retryable) means the engine transcribing the stream stopped mid-stream and no other could carry it on: the socket closes with 1011 right after, what was committed before stays. A socket that closes with neither `session.done` nor an `error` frame is reported by the SDKs as `engine_lost` too, except a restart close (1012: the server restarting for a deploy, or a proxy blip), which the SDKs reconnect on with the same `streamUrl` (up to three tries in a row) and the session goes on, and a socket that drops with no close frame at all (the server it was on died), which the SDKs open again with the same `streamUrl` for about 75 seconds, as long as each try is answered "try again"; a refusal for good is `engine_lost` at once, and a try that gets no answer at all is made again up to three more times, within about 13 seconds, before the session ends with `engine_lost`. Otherwise there is no resume: create a new session. A subscribe or events socket closed with 4004 fell behind (it read frames more slowly than they were sent): reconnect and read the current state again ([Listen](listen.md)). The other close codes of those sockets and of the account socket (`WS /v1/events`), each with what to do: 4001, too many sockets open for the API key, the account or a listener's network (the close reason says which), or on the account socket one more than a user may hold: do not reconnect at once; 4002, open too long (a socket with no key after 6 hours, the account socket after a day): reconnect, the account socket when the user next uses that screen; 4003, access changed (the share link, key or access it was opened with was revoked): do not reconnect with the same credentials; 1008, too many client messages, or on subscribe a language the link does not allow or the transcription's 11th: send fewer, or do not ask for it again; 1009, a client message too big (over 16 KB): do not send it again; 1012 with reason `restart`, the server is restarting: reconnect at once and carry on as after any reconnect, no lines are lost. A realtime socket closed with 1008 was a `streamUrl` connected twice at once: the second socket is closed, create a new realtime session for it.
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys. 429s, and 503s on calls that are safe to repeat, are retried after `Retry-After`; the idempotency key makes the create safe to retry, so a repeat returns the first broadcast.
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `main.go`
 
@@ -81,6 +83,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -91,59 +94,61 @@ import (
 	"github.com/vocalstack/go-sdk/v2/models"
 )
 
-func newKey() string {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		log.Fatal(err)
-	}
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
-}
-
 func main() {
 	ctx := context.Background()
-	vs, err := vocalstack.New(
-		vocalstack.WithBaseURL("https://api.vocalstack.com"),
-		vocalstack.WithAPIKey(os.Getenv("VOCALSTACK_API_KEY")),
-		vocalstack.WithMaxRetries(4),
-	)
+
+	// 429s, and 503s on calls that are safe to repeat, are retried after Retry-After.
+	vs, err := vocalstack.New(vocalstack.WithBaseURL("https://api.vocalstack.com"), vocalstack.WithAPIKey(os.Getenv("VOCALSTACK_API_KEY")), vocalstack.WithMaxRetries(4))
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer vs.Close()
 
+	// The key makes this create safe to retry: a repeat returns the first broadcast.
 	broadcast, err := vs.Broadcasts.Create(ctx, models.CreateBroadcast{Name: "Town hall"}, vocalstack.WithIdempotencyKey(newKey()))
-	var apiErr *vocalstack.APIError
-	switch {
-	case err == nil:
+	if err == nil {
 		fmt.Println(broadcast.ShareURL)
-	case errors.As(err, &apiErr):
+	}
+
+	var apiErr *vocalstack.APIError
+	if err != nil && !errors.As(err, &apiErr) {
+		log.Fatal(err)
+	}
+	if apiErr != nil {
 		switch apiErr.Code {
 		case "insufficient_credit", "quota_exceeded":
-			fmt.Println(apiErr.Message, apiErr.Details)
+			fmt.Fprintln(os.Stderr, apiErr.Message, apiErr.Details) // metric, balance, required, topUpUrl
 		case "rate_limited", "unavailable":
 			wait, ok := apiErr.RetryAfter()
 			if !ok {
 				wait = time.Second
 			}
-			fmt.Printf("still %s after the retries; try again in %s\n", apiErr.Code, wait)
+			fmt.Fprintf(os.Stderr, "still %s after the retries; try again in %s\n", apiErr.Code, wait)
 		default:
-			fmt.Println(apiErr.StatusCode, apiErr.Code, apiErr.Message)
+			fmt.Fprintln(os.Stderr, apiErr.StatusCode, apiErr.Code, apiErr.Message, apiErr.RequestID)
 		}
-	default:
-		log.Fatal(err)
 	}
 
 	billing, err := vs.Billing.Get(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
-	plan := ""
+	plan, atOnce := "", "∞"
 	if billing.Plan != nil {
 		plan = billing.Plan.Name
 	}
-	fmt.Printf("%s $%.2f of credit, can start a file: %t, live: %t\n", plan, billing.Balance, billing.CanStart, billing.CanStartLive)
+	if billing.Limits != nil && billing.Limits.ConcurrentTranscriptions != nil {
+		atOnce = fmt.Sprint(*billing.Limits.ConcurrentTranscriptions)
+	}
+	fmt.Println(plan, fmt.Sprintf("$%v of credit", billing.Balance), atOnce, "at once")
+}
+
+func newKey() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		log.Fatal(err)
+	}
+	return hex.EncodeToString(b)
 }
 ```
 

@@ -74,6 +74,8 @@ go get github.com/vocalstack/go-sdk/v2
 Go 1.22 or newer. Import the client as `vocalstack "github.com/vocalstack/go-sdk/v2"`
 and the answer types as `"github.com/vocalstack/go-sdk/v2/models"`.
 
+<!-- sdk-docs: generated from the VocalStack API guides; edits here are overwritten -->
+
 ## Guides
 
 - [Quickstart](https://github.com/vocalstack/go-sdk/blob/main/docs/quickstart.md): An API key, the SDK, and your first transcript in a dozen lines.
@@ -87,6 +89,8 @@ and the answer types as `"github.com/vocalstack/go-sdk/v2/models"`.
 - [Live translation and spoken translations](https://github.com/vocalstack/go-sdk/blob/main/docs/translation-and-voices.md): Translate a stream as it is spoken, and have each translated sentence spoken back in a voice. Text frames and audio clips, over the same socket.
 - [Connect an app with one click](https://github.com/vocalstack/go-sdk/blob/main/docs/connect-an-app.md): Let the people who use your app connect their VocalStack account with one Authenticate click — OAuth 2.0 authorization code with PKCE, where the access token is an API key — instead of pasting a key.
 - [Errors, retries and limits](https://github.com/vocalstack/go-sdk/blob/main/docs/errors-and-limits.md): One error envelope everywhere; what to retry (429, 503 unavailable) and how to make a retry safe (Idempotency-Key); credit, plan limits and the 402s.
+
+<!-- /sdk-docs -->
 
 ## What is what
 

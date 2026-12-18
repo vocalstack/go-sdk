@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const Version = "2.9.0"
+const Version = "2.9.1"
 
 const DefaultBaseURL = "https://api.vocalstack.com"
 
