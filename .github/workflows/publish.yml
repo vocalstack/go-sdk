@@ -1,0 +1,31 @@
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  go-proxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the SDK version
+        run: |
+          version=$(sed -n 's/^const Version = "\([^"]*\)".*/\1/p' vocalstack.go | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match vocalstack.go Version $version" >&2
+            exit 1
+          fi
+      - name: Ask proxy.golang.org for the new version (lists it on pkg.go.dev)
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "https://proxy.golang.org/github.com/vocalstack/go-sdk/v2/@v/${GITHUB_REF_NAME}.info"; then
+              echo
+              exit 0
+            fi
+            sleep $((i * 10))
+          done
+          exit 1
