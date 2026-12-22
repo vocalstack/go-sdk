@@ -45,7 +45,7 @@ for that transcription, so print the text without a speaker.
   `vocalstack.WithAPIKey`. It goes out as `Authorization: Bearer <key>`, also
   on sockets.
 - An API key starts with `vs_key_`. There is one kind of key: every call is
-  real usage on the account's tier and quotas.
+  real usage on the account's plan and limits.
 - Keys are for servers. Never put a key in browser code or in a URL. The API
   refuses a key sent from a web page (`Origin` header) or in a query string.
 - Scopes: `read` (read transcripts, search, export), `write` (transcribe
@@ -462,6 +462,6 @@ if errors.As(err, &apiErr) {
   OpenAPI document, in PascalCase (`Transcriptions.Create` is
   `POST /v1/transcriptions`).
 - `<base>/llms.txt` lists every operation in a form written for agents.
-  `<base>/llms-full.txt` adds parameters, auth mode, tier and scopes.
+  `<base>/llms-full.txt` adds parameters, auth mode and scopes.
 - `<base>/docs` is the interactive reference. `<base>/v1/openapi.json` is
   the OpenAPI document; the SDK's models are generated from it.

@@ -1,3 +1,5 @@
+<!-- Generated from https://api.vocalstack.com/docs/guides/connect-an-app.md; edits here are overwritten. -->
+
 # Connect an app with one click
 
 > Let the people who use your app connect their VocalStack account with one Authenticate click — OAuth 2.0 authorization code with PKCE, where the access token is an API key — instead of pasting a key.
@@ -19,7 +21,7 @@ It is OAuth 2.0's authorization code flow with PKCE (RFC 7636, `S256` only), and
 
 ## 1. Send the person to the consent screen
 
-Make a random `state` and a PKCE verifier (43 to 128 characters of `A-Z a-z 0-9 - . _ ~`; 32 or more random bytes, base64url-encoded, are right; `vocalstack.NewPKCEState()` and `vocalstack.NewPKCEVerifier()` make them), keep both on your server for a few minutes (in your session store; the program below keeps them in memory), and open the dashboard's `/connect` page with:
+Make a random `state` and a PKCE verifier (43 to 128 characters of `A-Z a-z 0-9 - . _ ~`; 32 or more random bytes, base64url-encoded, are right), keep both on your server for a few minutes, and open the dashboard's `/connect` page with:
 
 | Parameter | Value |
 |---|---|
@@ -27,8 +29,8 @@ Make a random `state` and a PKCE verifier (43 to 128 characters of `A-Z a-z 0-9 
 | `client_name` | Your app as the person will recognise it, at most 100 characters: `drbc.org (Payload CMS)`. The key is named after it. |
 | `redirect_uri` | Where the dashboard sends the browser back to: absolute `https`, or `http` for `localhost` / `127.0.0.1` while you develop. No fragment. |
 | `state` | Your random value; it comes back unchanged. |
-| `code_challenge` | `BASE64URL(SHA256(verifier))`, without padding (43 characters): `vocalstack.PKCEChallenge(verifier)`. |
-| `code_challenge_method` | `S256` (`vocalstack.PKCEMethod`) |
+| `code_challenge` | `BASE64URL(SHA256(verifier))`, without padding (43 characters). |
+| `code_challenge_method` | `S256` |
 | `scope` | `read`, `write` or `read write`. `write` is enough to transcribe files and links and to open realtime sessions. An app on the person's computer (a `localhost` / `127.0.0.1` redirect) may add `recordings:publish`, with `write`, to start and stop live transcriptions. Keys with full access, or a web app's key with `recordings:publish`, are made by hand in the dashboard. |
 | `reach` | Optional. `own` (the default with `write`): the key reaches only what your app creates with it, its transcriptions and broadcasts and everything in them; the account's other ones answer `404`. `account`: everything on the account, whoever made it (the default, and the only reach, without `write`). |
 | `workspace` | Optional. The `id` of the workspace your app is connected to now (`workspace.id` from the token answer or `GET /v1/me`): the consent screen starts on it when the person connects again to change workspace. Anything else is ignored, and the person can still pick another. |
@@ -43,19 +45,19 @@ The dashboard asks the person to sign in if they are not, then shows your `redir
 
 ## 3. Redeem the code on your server
 
-Within two minutes, post the code with the verifier and the same `redirect_uri` to `POST /v1/connect/token`, form-encoded, from your server: `vs.Connect.Token(ctx, vocalstack.ConnectTokenParams{Code, CodeVerifier, RedirectURI})` on a client made with no key. No API key is needed: the code and its verifier are the proof. The answer carries the key (`access_token`), its id, the granted `scope`, its `reach` and the `workspace` the person picked (its `id`, `name`, whether it is their `personal` one, and `iconUrl`); store the key as you would one your user pasted. It is shown once, in this answer.
+Within two minutes, post the code with the verifier and the same `redirect_uri` to `POST /v1/connect/token`, form-encoded, from your server. No API key is needed: the code and its verifier are the proof. The answer carries the key (`access_token`), its id, the granted `scope`, its `reach` and the `workspace` the person picked (its `id`, `name`, whether it is their `personal` one, and `iconUrl`); store the key as you would one your user pasted. It is shown once, in this answer.
 
-A code works once. A second redemption, a wrong verifier, a different `redirect_uri` or an expired code answers `400` with `{"error": "invalid_grant", "error_description": "…"}` (and spends the code; in Go an `*vocalstack.APIError` whose `Code` is `invalid_grant`); a missing or repeated parameter is `invalid_request`, any `grant_type` but `authorization_code` is `unsupported_grant_type`. A request from a web page is refused: keys are for servers.
+A code works once. A second redemption, a wrong verifier, a different `redirect_uri` or an expired code answers `400` with `{"error": "invalid_grant", "error_description": "…"}` (and spends the code; a second redemption with the right verifier and `redirect_uri` also revokes the key the first one issued); a missing or repeated parameter is `invalid_request`, any `grant_type` but `authorization_code` is `unsupported_grant_type`. A request from a web page is refused: keys are for servers.
 
 A standard OAuth 2.0 client (an automation platform's built-in OAuth 2 sign-in, an OAuth library) works as it is: give it `https://app.vocalstack.com/connect` as the authorization URL and `https://api.vocalstack.com/v1/connect/token` as the token URL, with PKCE (`S256`), any client ID, no secret and the scope `read write`, and add `client_name` (and `reach` if you want it) to the authorization URL's parameters. Because it sends its `client_id` (or HTTP Basic client authentication), the answer's `token_type` is `Bearer`, so the client sends the key as `Authorization: Bearer`. The answer has no `expires_in` or `refresh_token`: the key lasts until it is revoked.
 
 ## 4. Afterwards
 
-The key is listed in Developers → API keys under your `client_name`, marked as a connected app, where the person can revoke it. Use it like any key (`vocalstack.WithAPIKey(token.AccessToken)`): `GET /v1/me` (`vs.Me.Get`) says who it is and names its `workspace` again, so a rename or a new icon reaches your app. A key belongs to one workspace: everything it makes lands there and is billed there, and to work in another workspace the person connects again and picks it. `workspace.iconUrl` is the workspace's own icon (a PNG), a link relative to the API's address that needs no key; it is null when the workspace has none. Connecting again makes a new key and leaves the old one working until it is revoked, so revoke the key you replace, or let the person do it. An app that streams to the account over RTMP makes a stream key of its own with `POST /v1/rtmp/keys` (`vs.Rtmp.CreateKey`); it works while the app's key does, so revoking the app stops its stream too.
+The key is listed in Developers → API keys under your `client_name`, marked as a connected app, where the person can revoke it. Use it like any key: `GET /v1/me` says who it is and names its `workspace` again, so a rename or a new icon reaches your app. A key belongs to one workspace: everything it makes lands there and is billed there, and to work in another workspace the person connects again and picks it. `workspace.iconUrl` is the workspace's own icon (a PNG), a link relative to the API's address that needs no key; it is null when the workspace has none. Connecting again makes a new key and revokes the one the same person got earlier for the same app (the same `client_name` and `redirect_uri`) and workspace, so your app holds one key per person and workspace. When the person signs out of your app or switches workspace, revoke the key it holds with `POST /v1/connect/revoke`, sent with that key and no body: it answers `204` and the key stops working at once. An app that streams to the account over RTMP makes a stream key of its own with `POST /v1/rtmp/keys`; it works while the app's key does, so revoking the app stops its stream too.
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys. This one needs none: it serves `/connect`, which sends the person to the consent screen, and the callback, which redeems the code and keeps the key in `vocalstack.key`.
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `main.go`
 
@@ -77,16 +79,29 @@ import (
 
 const redirectURI = "https://example.com/api/vocalstack/callback"
 
+// One sign-in in flight; keep these in your session store instead.
 var (
 	mu      sync.Mutex
 	pending = map[string]string{}
 )
 
-func dashboard() string {
-	if d := os.Getenv("VOCALSTACK_DASHBOARD_URL"); d != "" {
-		return d
-	}
-	return "https://app.vocalstack.com"
+func main() {
+	http.HandleFunc("/connect", func(w http.ResponseWriter, r *http.Request) {
+		u, err := connectURL()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		http.Redirect(w, r, u, http.StatusFound)
+	})
+	http.HandleFunc("/api/vocalstack/callback", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := callback(r.Context(), r.URL.Query()); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		fmt.Fprintln(w, "connected")
+	})
+	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
 func connectURL() (string, error) {
@@ -101,15 +116,20 @@ func connectURL() (string, error) {
 	mu.Lock()
 	pending[state] = verifier
 	mu.Unlock()
-	q := url.Values{}
-	q.Set("response_type", "code")
-	q.Set("client_name", "example.com (My CMS)")
-	q.Set("redirect_uri", redirectURI)
-	q.Set("state", state)
-	q.Set("code_challenge", vocalstack.PKCEChallenge(verifier))
-	q.Set("code_challenge_method", vocalstack.PKCEMethod)
-	q.Set("scope", "read write")
-	return dashboard() + "/connect?" + q.Encode(), nil
+	dashboard := os.Getenv("VOCALSTACK_DASHBOARD_URL")
+	if dashboard == "" {
+		dashboard = "https://app.vocalstack.com"
+	}
+	q := url.Values{
+		"response_type":         {"code"},
+		"client_name":           {"example.com (My CMS)"},
+		"redirect_uri":          {redirectURI},
+		"state":                 {state},
+		"code_challenge":        {vocalstack.PKCEChallenge(verifier)},
+		"code_challenge_method": {vocalstack.PKCEMethod},
+		"scope":                 {"read write"},
+	}
+	return dashboard + "/connect?" + q.Encode(), nil
 }
 
 func callback(ctx context.Context, q url.Values) (string, error) {
@@ -129,11 +149,7 @@ func callback(ctx context.Context, q url.Values) (string, error) {
 		return "", err
 	}
 	defer anon.Close()
-	token, err := anon.Connect.Token(ctx, vocalstack.ConnectTokenParams{
-		Code:         q.Get("code"),
-		CodeVerifier: verifier,
-		RedirectURI:  redirectURI,
-	})
+	token, err := anon.Connect.Token(ctx, vocalstack.ConnectTokenParams{Code: q.Get("code"), CodeVerifier: verifier, RedirectURI: redirectURI})
 	if err != nil {
 		return "", err
 	}
@@ -150,30 +166,6 @@ func callback(ctx context.Context, q url.Values) (string, error) {
 	}
 	fmt.Println(me.APIKeyID != nil && *me.APIKeyID == token.KeyID)
 	return token.AccessToken, nil
-}
-
-func main() {
-	http.HandleFunc("/connect", func(w http.ResponseWriter, r *http.Request) {
-		u, err := connectURL()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		http.Redirect(w, r, u, http.StatusFound)
-	})
-	http.HandleFunc("/api/vocalstack/callback", func(w http.ResponseWriter, r *http.Request) {
-		key, err := callback(r.Context(), r.URL.Query())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if err := os.WriteFile("vocalstack.key", []byte(key), 0o600); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		fmt.Fprintln(w, "connected")
-	})
-	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 ```
 
