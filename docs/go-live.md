@@ -1,3 +1,5 @@
+<!-- Generated from https://api.vocalstack.com/docs/guides/go-live.md; edits here are overwritten. -->
+
 # Go live
 
 > Publish live audio to a stored transcription, and put it on a broadcast link listeners open. Control is HTTP; audio is one WebSocket.
@@ -17,27 +19,27 @@ A realtime session is gone when its socket closes. To keep what is said, and let
 
 ## 1. Create a live transcription
 
-`POST /v1/transcriptions/live` (`vs.Transcriptions.CreateLive(ctx, models.CreateLiveTranscription{...})`) with a `Name` and optional `Settings` (`SpokenLanguage`, `SpeakerLabels`, `LatencyMode`…) creates it idle (`state: "idle"`). Nothing is recorded until you start it. Its `Source` can also be a stream the server pulls itself (a YouTube, Twitch or Kick live, an internet radio address), in which case there is no audio for you to send. Or an RTMP encoder (OBS, vMix…): the source URL is the `serverUrl` of `GET /v1/rtmp` (`vs.Rtmp.Status`), and the encoder publishes there with a stream key. An app that drives the encoder (a plugin in it, say) makes a key of its own with `POST /v1/rtmp/keys` (`vs.Rtmp.CreateKey`) rather than taking the account's, which another encoder may be using: every key of the account feeds the same source.
+`POST /v1/transcriptions/live` with a `name` and optional `settings` (`spokenLanguage`, `speakerLabels`, `latencyMode`…) creates it idle (`state: "idle"`). Nothing is recorded until you start it. Its `source` can also be a stream the server pulls itself (a YouTube, Twitch or Kick live, an internet radio address), in which case there is no audio for you to send. Or an RTMP encoder (OBS, vMix…): the `source.url` is the `serverUrl` of `GET /v1/rtmp`, and the encoder publishes there with a stream key. An app that drives the encoder (a plugin in it, say) makes a key of its own with `POST /v1/rtmp/keys` rather than taking the account's, which another encoder may be using: every key of the account feeds the same source.
 
 ## 2. Put it on a broadcast
 
-`POST /v1/broadcasts` (`vs.Broadcasts.Create`) creates the link (`Code`, and `ShareURL` to hand out; `Access` `private` and a `Password` keep it to the people you give them). `PUT /v1/transcriptions/{id}/broadcasts/{broadcast}` (`vs.Transcriptions.AttachBroadcast`) feeds it from the live transcription. A transcription feeds one broadcast at a time (attaching it to another moves it there), and a broadcast can be fed by several transcriptions. Listeners follow it with the subscribe socket ([Listen](listen.md)).
+`POST /v1/broadcasts` creates the link (`code`, and `shareUrl` to hand out; `access: "private"` and a `password` keep it to the people you give them). `PUT /v1/transcriptions/{id}/broadcasts/{broadcast}` feeds it from the live transcription. A transcription feeds one broadcast at a time (attaching it to another moves it there), and a broadcast can be fed by several transcriptions. Listeners follow it with the subscribe socket ([Listen](listen.md)).
 
 ## 3. Start it
 
-`POST /v1/transcriptions/{id}/start` (`vs.Transcriptions.Start`) starts it and answers with a publish grant (`*models.PublishGrant`): `Transcription` (the same transcription, now `pending`), `SessionID` and `StreamURL`. A transcription runs once: it can be paused and resumed as often as you like, but once stopped it cannot be started again (create a new one). A `409 conflict` with `details.takeover` means another device is sending its audio now; repeat with `models.StartLiveTranscription{Takeover: vocalstack.Bool(true)}` to send it from here instead.
+`POST /v1/transcriptions/{id}/start` starts it and answers with a publish grant (starting, pausing, resuming and stopping need the key's **Stream audio** permission, the scope `recordings:publish`, beside **Write** for the creates above; without it they answer `403 forbidden`): `transcription` (the same transcription, now `pending`), `sessionId` and `streamUrl`. A transcription runs once: it can be paused and resumed as often as you like, but once stopped it cannot be started again (create a new one). A `409 conflict` with `details.takeover` means another device is sending its audio now; repeat with `{ "takeover": true }` to send it from here instead. For a transcription that is already started, `POST /v1/transcriptions/{id}/publish-token` gives a new grant, to send its audio again after a lost connection or from another device.
 
 ## 4. Publish audio
 
-`vs.Transcriptions.Publish(ctx, grant, vocalstack.PublishOptions{})` connects to `StreamURL` and publishes exactly as on a realtime session ([Stream a microphone](stream-a-microphone.md)): it waits for `session.ready`, then you send raw PCM (`pcm_f32le`, 16 kHz, mono) with `SendAudio` (or `io.Copy`, or `vocalstack.PaceRealtime` for audio you already hold), and read commits back with `Recv`. The difference is that every commit is also stored and fanned out to the transcription's subscribers, translated into the languages they read. A cold machine can take a minute to become ready: give it a long ready deadline (`ConnectOptions.ReadyDeadline` inside `PublishOptions`). The context given to `Publish` bounds the publisher's whole life.
+Connect to `streamUrl` and publish exactly as on a realtime session ([Stream a microphone](stream-a-microphone.md)): wait for `session.ready`, send raw PCM (`pcm_f32le`, 16 kHz, mono) as binary frames, and read commits back. The difference is that every commit is also stored and fanned out to the transcription's subscribers, translated into the languages they read. A cold machine can take a minute to become ready: give `connect` a long ready deadline (`readyDeadlineMs`; `ready_deadline_s` in Python and Ruby; `readyDeadline` in seconds in PHP and Swift, as a `Duration` in Java, a `TimeSpan` in C#, a `time.Duration` in Go).
 
 ## 5. Pause, resume and stop
 
-Control is HTTP, never a frame on the socket: `Pause` (idempotent), `Resume`, and `Stop`, which is allowed only from paused. Sending `eof` on the publisher socket (`EOF()`) also ends it. A transcription moves `live` ⇄ `paused` → `ended` → `finalized` (its transcript settled); paused and resumed as often as you like, it stays one transcript. Listeners stay connected through `ended`. One left paused longer than `settings.maxPauseS` ends by itself. One live for `settings.maxSilenceS` with nobody speaking (3600 s, an hour, unless set, at most 3600; music, noise and a quiet room count as silence, time paused does not) ends by itself too, with `endReason` `max_silence`.
+Control is HTTP, never a frame on the socket: `pause` (idempotent), `resume`, and `stop`, which is allowed only from paused. Sending `eof` on the publisher socket also ends it. A transcription moves `live` ⇄ `paused` → `ended` → `finalized` (its transcript settled); paused and resumed as often as you like, it stays one transcript. Listeners stay connected through `ended`. One left paused longer than `settings.maxPauseS` ends by itself. One live for `settings.maxSilenceS` with nobody speaking (3600 s, an hour, unless set, at most 3600; music, noise and a quiet room count as silence, time paused does not) ends by itself too, with `endReason` `max_silence`. With `settings.silenceAutoPauseS` (120 s or more, and not longer than `maxSilenceS`) it is paused after that much silence instead of ended.
 
 ## Complete code
 
-Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys. ffmpeg decodes `talk.mp3`; `-re` is not needed, since `PaceRealtime` sends the PCM at its own pace and then calls `EOF()`, which ends the transcription. To end it without `EOF()`, call `vs.Transcriptions.Pause`, then `vs.Transcriptions.Stop`.
+Each program runs as it is once `VOCALSTACK_API_KEY` holds one of your API keys.
 
 ### `main.go`
 
@@ -52,6 +54,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"time"
 
 	vocalstack "github.com/vocalstack/go-sdk/v2"
@@ -66,10 +69,7 @@ func main() {
 	}
 	defer vs.Close()
 
-	tx, err := vs.Transcriptions.CreateLive(ctx, models.CreateLiveTranscription{
-		Name:     "Town hall",
-		Settings: &models.Settings{SpokenLanguage: vocalstack.String("en")},
-	})
+	tx, err := vs.Transcriptions.CreateLive(ctx, models.CreateLiveTranscription{Name: "Town hall", Settings: &models.Settings{SpokenLanguage: vocalstack.String("en")}})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -88,34 +88,51 @@ func main() {
 		log.Fatal(err)
 	}
 
-	pcm, err := exec.Command("ffmpeg", "-loglevel", "error", "-i", "./talk.mp3",
-		"-f", "f32le", "-ac", "1", "-ar", "16000", "-").Output()
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	stream, err := vs.Transcriptions.Publish(ctx, grant, vocalstack.PublishOptions{
-		ConnectOptions: vocalstack.ConnectOptions{ReadyDeadline: 3 * time.Minute},
+		ConnectOptions: vocalstack.ConnectOptions{ReadyDeadline: 3 * time.Minute}, // a cold machine can take a while
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer stream.Close()
+	// -re reads the file at its own pace, as a microphone would arrive. For a
+	// microphone: -f avfoundation -i :0 (macOS), -f pulse -i default (Linux).
+	ffmpeg := exec.Command("ffmpeg", "-loglevel", "error", "-re", "-i", "./talk.mp3", "-f", "f32le", "-ac", "1", "-ar", "16000", "-")
+	pcm, err := ffmpeg.StdoutPipe()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := ffmpeg.Start(); err != nil {
+		log.Fatal(err)
+	}
 
+	// eof ends the transcription when the audio does; pause, resume and stop are HTTP.
 	go func() {
-		if err := vocalstack.PaceRealtime(ctx, stream, pcm, 0, 1); err != nil {
+		io.Copy(stream, pcm)
+		stream.EOF()
+	}()
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	go func() {
+		<-interrupt
+		ffmpeg.Process.Kill()
+		if _, err := vs.Transcriptions.Pause(ctx, tx.ID); err != nil {
+			log.Println(err)
+		}
+		if _, err := vs.Transcriptions.Stop(ctx, tx.ID, ""); err != nil { // only from paused
 			log.Println(err)
 		}
 	}()
+
 	for {
-		event, err := stream.Recv(ctx)
+		ev, err := stream.Recv(ctx)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			log.Fatal(err)
 		}
-		if c, ok := event.(*models.TranscriptCommitted); ok {
+		if c, ok := ev.(*models.TranscriptCommitted); ok {
 			fmt.Printf("#%d %s\n", c.Segment.Seq, c.Segment.Text)
 		}
 	}

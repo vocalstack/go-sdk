@@ -1,6 +1,6 @@
 ---
 name: vocalstack
-description: Use when writing Go code that calls the VocalStack speech API with the github.com/vocalstack/go-sdk/v2 module, for example to transcribe an audio or video URL or a local file, stream live audio for realtime transcription, fetch or export a transcript (JSON, SRT, XLSX, PDF), or search transcripts. Covers installing, API keys, base URLs, five copy-paste programs and error handling (401, 402, 403, 429).
+description: Use when writing Go code that calls the VocalStack speech API with the github.com/vocalstack/go-sdk/v2 module, for example to transcribe an audio or video URL or a local file, stream live audio for realtime transcription, fetch or export a transcript (PDF, XLSX, SRT, VTT, text, Markdown, JSON), or search transcripts. Covers installing, API keys, base URLs, five copy-paste programs and error handling (401, 402, 403, 429).
 ---
 
 # VocalStack Go SDK
@@ -45,7 +45,7 @@ for that transcription, so print the text without a speaker.
   `vocalstack.WithAPIKey`. It goes out as `Authorization: Bearer <key>`, also
   on sockets.
 - An API key starts with `vs_key_`. There is one kind of key: every call is
-  real usage on the account's tier and quotas.
+  real usage on the account's plan and limits.
 - Keys are for servers. Never put a key in browser code or in a URL. The API
   refuses a key sent from a web page (`Origin` header) or in a query string.
 - Scopes: `read` (read transcripts, search, export), `write` (transcribe
@@ -204,8 +204,13 @@ func main() {
 ## 3. Fetch a transcript or an export file
 
 The transcript holds segments (with word timings), sentences and speakers.
-Export formats are `json`, `srt`, `xlsx` and `pdf`; add `Lang: "<code>"` in
-`vocalstack.ExportParams` for a translated file. `Export` returns the file's bytes.
+Export formats are `pdf`, `xlsx`, `srt`, `vtt`, `txt`, `md` and `json`; in
+`vocalstack.ExportParams` add `Lang: "<code>"` for a translated file,
+`SpeakerLabels: "off"` (or `"on"`, `"auto"`), `Timestamps: "off"`,
+`StartS`/`EndS` for one part and `Summary: true`. `Export` returns the file's
+bytes. `Transcriptions.Get` and `Transcriptions.Summary` carry `KeyPoints`
+(`keyPoints` on the wire: 3 to 7 sentences) beside the summary of a
+transcription over five minutes.
 
 ```go
 package main
@@ -444,12 +449,19 @@ if errors.As(err, &apiErr) {
   `CreateShareLink`, `ListScripts`, `Pause`, `Resume`, `Stop`, `Summarize`,
   `Summary`, `Translation`, `Audio`, `Subscribe`, `History`, `Corrections`,
   `ApplyCorrections`, `RequestVoice`), `vs.Corrections` (`Revert`),
-  `vs.ShareLinks`, `vs.Speakers`, `vs.Voices`, `vs.Broadcasts`,
-  `vs.Me` (`Get`), `vs.Billing` (`Get`, `Usage`, ...), `vs.Languages`,
-  `vs.Rtmp`, `vs.Events`, `vs.Meta`. Each method is its operation's name in the
+  `vs.ShareLinks`, `vs.Speakers` (with `Invite`, `ListInvites`,
+  `RenewInvite`, `CancelInvite`), `vs.SpeakerInvites` (the invited person's
+  link, no key), `vs.Voices`, `vs.Broadcasts`, `vs.Uploads`, `vs.Tags`,
+  `vs.Notion`, `vs.Me` (`Get`), `vs.Billing` (`Get`, `Usage`, ...),
+  `vs.Languages`, `vs.Rtmp`, `vs.Events`, `vs.Support` (`CreateTicket`, a
+  message to support; `ListTickets`, `GetTicket`, `ReplyTicket`,
+  `CloseTicket` to read support's answers and reply), `vs.MetadataFields`
+  (`List`, `Create`, `Update`, `Delete`: the workspace's metadata fields;
+  `vs.Transcriptions.List(ctx, vocalstack.TranscriptionFilters{Metadata: map[string]string{"preacher": "John Smith"}})`
+  filters by them), `vs.Meta`. Each method is its operation's name in the
   OpenAPI document, in PascalCase (`Transcriptions.Create` is
   `POST /v1/transcriptions`).
 - `<base>/llms.txt` lists every operation in a form written for agents.
-  `<base>/llms-full.txt` adds parameters, auth mode, tier and scopes.
+  `<base>/llms-full.txt` adds parameters, auth mode and scopes.
 - `<base>/docs` is the interactive reference. `<base>/v1/openapi.json` is
   the OpenAPI document; the SDK's models are generated from it.

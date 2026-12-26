@@ -400,6 +400,57 @@ func TestSubscriptionCatchesUpAGap(t *testing.T) {
 	}
 }
 
+func TestSubscriptionKeepsFramesWhenTheSocketClosesDuringTheSnapshot(t *testing.T) {
+	defer leakCheck(t)()
+	asked := make(chan struct{})
+	closed := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/subscribe") {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			ctx := context.Background()
+			send := func(v any) { b, _ := json.Marshal(v); _ = c.Write(ctx, websocket.MessageText, b) }
+			send(map[string]any{"type": "subscribe.ready", "lastSeq": 2})
+			<-asked
+			send(committed(3, "after the snapshot"))
+			c.Close(websocket.StatusNormalClosure, "")
+			close(closed)
+			return
+		}
+		close(asked)
+		<-closed
+		time.Sleep(50 * time.Millisecond)
+		jsonHandler(200, nil, map[string]any{"lastSeq": 2, "segments": []any{}, "sentences": []any{}, "speakers": []any{}, "spans": []any{}})(w, r)
+	}))
+	defer srv.Close()
+	vs := client(t, srv.URL)
+	defer vs.Close()
+	sub, err := vs.Transcriptions.Subscribe(context.Background(), "tx", SubscribeParams{AsListener: true, Lang: "es"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	var kinds []string
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		ev, err := sub.Recv(ctx)
+		if err != nil {
+			break
+		}
+		k := string(ev.Kind)
+		if ev.Seq != nil {
+			k += fmt.Sprint(*ev.Seq)
+		}
+		kinds = append(kinds, k)
+	}
+	if got := strings.Join(kinds, " "); got != "snapshot frame closed" {
+		t.Fatalf("got %v cursor %d", kinds, sub.Cursor())
+	}
+}
+
 func TestPKCEChallengeMatchesRFC7636(t *testing.T) {
 	if got := PKCEChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"); got != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" {
 		t.Fatal(got)

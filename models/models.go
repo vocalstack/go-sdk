@@ -34,6 +34,13 @@ const (
 	BackgroundSoundRemove BackgroundSound = "remove"
 )
 
+type BlockedState string
+
+const (
+	BlockedStateUnderReview BlockedState = "under_review"
+	BlockedStateRemoved     BlockedState = "removed"
+)
+
 type Capture string
 
 const (
@@ -623,9 +630,10 @@ type BillingView struct {
 }
 
 type Blocked struct {
-	At      string `json:"at"`
-	Contact string `json:"contact"`
-	Reason  string `json:"reason"`
+	At      string        `json:"at"`
+	Contact string        `json:"contact"`
+	Reason  string        `json:"reason"`
+	State   *BlockedState `json:"state,omitempty"`
 }
 
 type Broadcast struct {
@@ -958,6 +966,7 @@ type CreateTranscription struct {
 	KeepVideo *bool          `json:"keepVideo,omitempty"`
 	Metadata  *MetadataPatch `json:"metadata,omitempty"`
 	Name      *string        `json:"name,omitempty"`
+	Page      *CapturePage   `json:"page,omitempty"`
 	Settings  *SettingsPatch `json:"settings,omitempty"`
 	ShareLink *bool          `json:"shareLink,omitempty"`
 	StartS    *float64       `json:"startS,omitempty"`
